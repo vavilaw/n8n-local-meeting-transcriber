@@ -1,0 +1,828 @@
+{
+  "name": "AI-транскрибатор встреч с контролем поручений",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Контроль сбоев: субворкфлоу\nError Trigger ловит сбой любой ноды и присылает в Telegram её имя и причину. Включается один раз: Settings → Error workflow → выберите этот воркфлоу. Работает при активном воркфлоу (в ручном тесте сбои отображаются на холсте).\nПроверить сам алерт сразу: откройте «TG: сбой» → Execute step. Chat ID впишите числом; если пишет «chat not found» — нажмите /start в своём боте.",
+        "height": 518,
+        "width": 900,
+        "color": 3
+      },
+      "id": "33507a0e-7ba5-4f2a-872a-8eabb4b69031",
+      "name": "Стикер: Контроль сбоев",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1152,
+        896
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {},
+      "id": "99498d4c-825b-47b5-adea-be7fc355e324",
+      "name": "Ошибка воркфлоу",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        1184,
+        1232
+      ],
+      "notes": "ЧТО: Error Trigger, второй вход в воркфлоу. Срабатывает при сбое любой ноды, если в Settings → Error workflow выбран этот воркфлоу и он активен.\nВЫХОД: $json.workflow.name, $json.execution (lastNodeExecuted, error.message, url); если упал сам триггер: $json.trigger.error.\nГДЕ СПОТЫКАЮТСЯ: алерт НЕ приходит, если а) не выбран Error workflow в настройках (⋯ → Settings → Error workflow → Save); б) вы запускаете вручную (Execute workflow / Execute step): ошибка тогда видна только на холсте. Алерт приходит при автоматическом запуске активного (Published) воркфлоу."
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_CHAT_ID",
+        "text": "=🚨 Сбой: {{ $json.workflow.name }}\nНода: «{{ $json.execution?.lastNodeExecuted ?? 'триггер' }}»\nПричина: {{ $json.execution?.error?.message ?? $json.trigger?.error?.message ?? 'текст ошибки не получен' }}\nЗапуск: {{ $json.execution?.url ?? '—' }}\n\nПроверьте: запущены ли Whisper и Ollama, хватает ли RAM/VRAM и места на диске, есть ли права на папку Drive.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "24e3ff10-691a-47a3-8c9d-4ea96b22da6c",
+      "name": "TG: сбой",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1408,
+        1232
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_TELEGRAM_CREDENTIAL_ID_1",
+          "name": "Telegram account"
+        }
+      },
+      "notes": "ЧТО: алерт о сбое. Впишите Chat ID вручную: в этой ветке «Источник записи» не выполнялся, поэтому chat_id неоткуда взять.\nТекст берёт данные из Error Trigger: имя ноды, причина, ссылка на запуск.\nCHAT ID: числовой ID вашего аккаунта (узнайте у бота @userinfobot или @get_id_bot), например 123456789. Не @username и не ID/имя бота. Для группы ID начинается с -100…, бот должен быть добавлен в группу.\nОШИБКА «chat not found»: откройте своего бота (того, чей токен в credentials) и нажмите /start. Бот не может первым написать человеку.\nПРОВЕРКА: Execute step на этой ноде отправит тестовый алерт."
+    },
+    {
+      "parameters": {
+        "content": "# AI-транскрибатор встреч с контролем поручений\n\nЗагруженная в воркфлоу запись встречи превращается в протокол и таблицу поручений (таск-трекер) за несколько минут, без ручной работы. Речь обрабатывается и анализируется локально (через Whisper и Ollama): коммерческая тайна и персональные данные в данной сборке не уходят в стороннее облако.\n\n### Для кого Транскрибатор:\n- **Руководители и их ассистенты**: саммари переговоров и поручения  по их итогам;\n- **Проектные менеджеры и аналитики**: реестр задач со сроками, приоритетами и рисками;\n- **Команды с NDA и персональными данными**: изолированный контур вместо облачных сервисов.\n\n### Как работает Транскрибатор: \n1. Аудиозапись попадает в папку Google Drive или в Telegram-бот (до 20 МБ), в ваш чат приходит подтверждение приёма;\n2. Whisper расшифровывает речь, нода кода проверяет, что текст не пустой;\n3. Ollama возвращает только фактуру в JSON: итоги, решения, поручения, сроки, риски;\n4. Нода кода проверяет JSON и оформляет протокол .md и таблицу .xlsx;\n5. Оба файла сохраняются на Drive, в Telegram приходят итоги и ссылки;\n6. Любой сбой — алерт в Telegram (через субворкфлоу обработки ошибок).\n\n### Как настроить Транскрибатор (пошаговая инструкция и разбор ошибок — в README):\n1. **Подключения (credentials)**: на нодах с красным значком создайте подключения: Google Drive (OAuth), Telegram (токен бота от @BotFather), Ollama (Base URL `http://host.docker.internal:11434`, без `/v1` на конце);\n2. **Папки Drive**: в «Триггер: Drive» — папка с записями; в обеих Drive-нодах выгрузки — другая папка результатов (иначе протоколы запустят воркфлоу повторно); в этих нодах сначала выберите диск (My Drive);\n3. **Chat ID** — ваш числовой ID (узнайте у бота @userinfobot; не @username и не ID бота). Впишите в три места: константа `CHAT_ID` в коде «Источник записи» (в кавычках), ноды «TG: сбой» и «TG: готово». Откройте своего бота и нажмите /start, иначе он не сможет вам писать;\n4. **Whisper** (Docker, одной строкой): `docker run -d --name whisper-asr --restart unless-stopped -p 9000:9000 -e ASR_ENGINE=faster_whisper -e ASR_MODEL=small -v whisper-cache:/root/.cache onerahmet/openai-whisper-asr-webservice:latest`. Проверка: http://localhost:9000/docs. В ноде Whisper адрес `http://host.docker.internal:9000/asr`: из Docker `localhost` — это сам n8n;\n5. **Ollama** (приложение): включите «Expose Ollama to the network», Context length поставьте 8k, выполните `ollama pull qwen2.5:3b` (лёгкая модель по умолчанию; на мощном ПК возьмите 7b/14b и выберите её в ноде);\n6. **Telegram-бот** работает только при публичном https-адресе n8n (переменная `WEBHOOK_URL`, например через ngrok). Без этого пользуйтесь только папкой Drive;\n7. Settings → Error workflow → выберите этот воркфлоу;\n8. Тест: нода «Триггер: Drive» → Fetch Test Event, затем Execute step по цепочке или отправьте файл боту. Кнопка Execute workflow запускает и Telegram-триггер: без https она даст ошибку «bad webhook». Алерты сбоев в ручном тесте не приходят — это нормально.\n\n### Требования:\nn8n (self-hosted, лучше в Docker Desktop), Ollama, Whisper-сервер с HTTP API, Google Drive, Telegram-бот.\n\n### Как адаптировать Транскрибатор:\n- **Язык и термины**: задайте системный промпт в ноде Ollama, язык записи — параметр `language` в ноде Whisper;\n- **Модель**: нода Ollama; `num_ctx` по умолчанию 8192, для длинных записей 16384–32768 (нужно больше памяти);\n- **Облачный Whisper**: если заменить ноду на ноду OpenAI «Transcribe a recording», то аудио уйдёт в стороннее облако;\n- **Другой канал**: воркфлоу адаптивен под замену Telegram-нод на Slack, Teams, почту и т.п.\n\n### Ограничения Транскрибатора:\n- **Telegram-бот принимает файлы до 20 МБ**: длинные записи кладите в Drive;\n- **Одна запись за запуск**: для пакетной обработки добавьте ноду-цикл Loop Over Items;\n- **Нода Ollama ждёт ответ не дольше 5 минут** (лимит зашит в n8n): на слабом ПК берите лёгкую модель и короткие записи;\n- **Возможна путаница между участниками разговора**: говорящих и ответственных модель находит по смыслу;\n- **Итоговый артефакт может содержать фактологические ошибки**: рекомендуется сверять его с записью.",
+        "height": 2023,
+        "width": 1100,
+        "color": 7
+      },
+      "id": "b7fbcc8d-c967-4303-b5af-4854df2ca7bc",
+      "name": "Главный стикер",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        0,
+        0
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "content": "## 1. Приём записи\nТриггер раз в час проверяет папку Drive, второй триггер ловит аудио, отправленное в Telegram-бот (файлы до 20 МБ). Нода «Источник записи» приводит оба варианта к одному виду и принимает сообщения только из вашего чата. Фильтр пропускает только аудио и видео, иначе сохранённые файлы запустят воркфлоу повторно. Telegram подтверждает приём, затем запись скачивается из Drive или Telegram.\n**Важно:** Telegram-триггер требует публичный https-адрес (см. README); не пришло сообщение боту — проверьте `CHAT_ID`. Папка записей ≠ папка результатов.",
+        "height": 557,
+        "width": 1368,
+        "color": 5
+      },
+      "id": "a977070e-8902-41e6-9062-e7938cead7e7",
+      "name": "Стикер: 1. Приём записи",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1152,
+        288
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "content": "## 3. Протокол\nКод проверяет JSON и сам оформляет протокол .md: формат не ломается. Файл сохраняется на Drive. В нодах Drive заранее выберите диск и папку результатов.",
+        "height": 557,
+        "width": 600,
+        "color": 4
+      },
+      "id": "63c6cec8-8a0b-47d2-abcf-fc353848207e",
+      "name": "Стикер: 3. Протокол",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        3264,
+        288
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "content": "## 4. Таблица и оповещение\nПоручения становятся строками таблицы .xlsx, файл сохраняется на Drive. Telegram присылает итоги и ссылки на оба файла (сообщение в формате HTML: так имена файлов с «_» не ломают отправку). Впишите свой Chat ID в «TG: готово».",
+        "height": 557,
+        "width": 868,
+        "color": 2
+      },
+      "id": "78f8df28-0a9f-4523-843b-65f8843b0bc5",
+      "name": "Стикер: 4. Таблица и оповещение",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        3888,
+        288
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "=🎙 Запись принята: {{ $json.file_name }}\nРасшифровка и анализ займут несколько минут.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "a9c75f3e-381d-44ff-85cd-75d2fed53276",
+      "name": "TG: запись принята",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1872,
+        592
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_TELEGRAM_CREDENTIAL_ID_1",
+          "name": "Telegram account"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "notes": "ЧТО: подтверждает приём записи. chatId = $json.chat_id (пришёл из «Источник записи» через фильтр).\nOn Error = Continue: если Telegram недоступен, обработка не останавливается.\nГДЕ СПОТЫКАЮТСЯ: «No items» на входе этой ноды значит, что фильтр «Только аудио и видео» отбросил запись: чужой чат (пустой/неверный CHAT_ID), текст вместо файла или неподдерживаемый формат. Причина видна в OUTPUT ноды «Источник записи»."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:9000/asr",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "output",
+              "value": "json"
+            },
+            {
+              "name": "language",
+              "value": "ru"
+            },
+            {
+              "name": "task",
+              "value": "transcribe"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "audio_file",
+              "inputDataFieldName": "data"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 1800000
+        }
+      },
+      "id": "ff8276d9-953b-40a3-bff9-766748cad942",
+      "name": "Whisper: расшифровка",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2592,
+        592
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "notes": "ЧТО: POST на локальный Whisper-сервер (multipart): файл из бинарного поля data уходит в поле audio_file.\nПАРАМЕТРЫ: output=json, language=ru (язык записи), task=transcribe; таймаут 30 мин; 2 повтора.\nВЫХОД: JSON {text, segments, language}. Из Docker вместо localhost используйте host.docker.internal.\nURL ПОЛНОСТЬЮ: http://host.docker.internal:9000/asr (хост + порт :9000 + путь /asr). Ошибка ENOTFOUND — адрес написан не полностью; ECONNREFUSED — контейнер Whisper не запущен или не тот порт. Если n8n и Whisper в одной docker-compose сети: http://whisper-asr:9000/asr. На Linux добавьте контейнеру n8n --add-host=host.docker.internal:host-gateway.\nПОЛЯ: имя поля файла строго audio_file; Input Data Field Name = data должно совпадать с binaryPropertyName в нодах «Скачать из Drive/Telegram».\nЗАПУСК WHISPER: см. команду docker run в главном стикере. Первый старт 1–2 минуты (скачивается модель); проверка в браузере: http://localhost:9000/docs. Это фоновый сервис без ярлыка: смотрите его в Docker Desktop → Containers. Модель задаёт ASR_MODEL: small — быстро на CPU, medium/large-v3 — точнее, но тяжелее.\nЕсли нода показывает «No input data»: нажмите Execute previous nodes."
+    },
+    {
+      "parameters": {
+        "inputDataFieldName": "protocol",
+        "name": "={{ $binary.protocol.fileName }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "options": {}
+      },
+      "id": "34484b26-63d7-4aaf-93f0-d1e27b3983f4",
+      "name": "Drive: протокол .md",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        3616,
+        592
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "YOUR_GOOGLEDRIVE_CREDENTIAL_ID_1",
+          "name": "Google Drive account"
+        }
+      },
+      "notes": "ЧТО: загружает файл из бинарного поля protocol (его создал код «Валидация и сборка»); имя файла из $binary.protocol.fileName. Выберите папку результатов, не ту, что слушает триггер.\nВЫХОД: метаданные файла; нужен id (ссылка в «TG: готово»).\nНАСТРОЙКА: Drive (диск) и Folder сначала пустые: выберите «My Drive» и свою папку результатов (в режиме From list или By ID). Подключение Google Drive OAuth в self-hosted n8n требует свой OAuth-клиент из Google Cloud (см. README)."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Каждое поручение — строка таблицы (данные берём из ноды сборки, а не из предыдущей ноды)\n// Ключи row станут заголовками колонок таблицы (задаются в «Валидация и сборка»)\nreturn $('Валидация и сборка').all().flatMap((item) => (item.json.rows || []).map((row) => ({ json: row })));"
+      },
+      "id": "ed56dfb5-2a47-4688-9a1a-eaa5cec4d901",
+      "name": "Задачи в строки",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3936,
+        592
+      ],
+      "notes": "КОД: превращает массив rows из «Валидация и сборка» в отдельные элементы, по одному на поручение: так «Таблица .xlsx» делает строки.\nПОЧЕМУ $('Валидация и сборка'): после Drive в потоке остался только ответ Drive, а данные лежат в той ноде. .all() — все записи пакета.\nМенять не нужно: названия колонок таблицы задаются в «Валидация и сборка» (объект rows)."
+    },
+    {
+      "parameters": {
+        "operation": "xlsx",
+        "options": {
+          "fileName": "={{ 'Поручения_' + $now.toFormat('yyyy-MM-dd_HHmm') + '.xlsx' }}",
+          "sheetName": "Поручения"
+        }
+      },
+      "id": "eb3668e2-02bf-46b6-b166-529a0a8ded94",
+      "name": "Таблица .xlsx",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        4144,
+        592
+      ],
+      "notes": "ЧТО: собирает все элементы в один файл .xlsx. Заголовки колонок — названия ключей из «Задачи в строки»: № · Задача · Ответственный · Дедлайн · Приоритет · Риски · Резюме · Пометки.\nВЫХОД: бинарное поле data; имя файла с датой и временем: $now.toFormat(...).\nИмя листа и файла можно менять в Options (на русском, без спецсимволов \\ / : * ?)."
+    },
+    {
+      "parameters": {
+        "name": "={{ $binary.data.fileName }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "options": {}
+      },
+      "id": "f7e21a8d-1fe8-43da-a82c-98d60cba0f60",
+      "name": "Drive: таблица .xlsx",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        4352,
+        592
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "YOUR_GOOGLEDRIVE_CREDENTIAL_ID_1",
+          "name": "Google Drive account"
+        }
+      },
+      "notes": "ЧТО: загружает xlsx из бинарного поля data (создала «Таблица .xlsx»); имя из $binary.data.fileName. Та же папка результатов.\nВЫХОД: id файла: $json.id в «TG: готово».\nНАСТРОЙКА: как в «Drive: протокол .md»: выберите диск и папку результатов (не папку записей)."
+    },
+    {
+      "parameters": {
+        "chatId": "=YOUR_CHAT_ID",
+        "text": "=✅ Готово: {{ $('Валидация и сборка').first().json.title }}\nЗапись: {{ decodeURIComponent($('Валидация и сборка').first().json.file_name) }} · {{ $('Валидация и сборка').first().json.record_date }}\nПоручений: {{ $('Валидация и сборка').first().json.tasks_count }}\n\n{{ $('Валидация и сборка').first().json.telegram_summary }}\n\n📄 Протокол: https://drive.google.com/file/d/{{ $('Drive: протокол .md').first().json.id }}/view\n📊 Таблица: https://drive.google.com/file/d/{{ $json.id }}/view",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "8faf713b-5c65-4ec9-80aa-aad89bf53b36",
+      "name": "TG: готово",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        4560,
+        592
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_TELEGRAM_CREDENTIAL_ID_1",
+          "name": "Telegram account"
+        }
+      },
+      "notes": "ЧТО: итоговое сообщение. По умолчанию в ноде стоит заглушка YOUR_CHAT_ID: замените на свой числовой ID. Чтобы не вписывать ID в трёх местах, можно использовать выражение {{ $('Источник записи').first().json.chat_id }}: тогда ID берётся из константы CHAT_ID в коде (работает и для записей из Drive).\nДАННЫЕ: заголовок, число поручений и резюме из «Валидация и сборка»; ссылки собираются из id файлов Drive (https://drive.google.com/file/d/<id>/view). .first() — первый элемент: одна запись за запуск.\nPARSE MODE = HTML (так и оставьте): в режиме Markdown символ «_» в имени файла даёт ошибку «can't parse entities». Если и в HTML та же ошибка — в итогах модель вернула символы < > &: замените их, либо уберите Parse Mode (Add Field → Parse Mode).\nИМЯ ФАЙЛА: decodeURIComponent() превращает %D0%.. из имени в читаемый текст; если нода падает с «URI malformed» (в имени одинокий «%»), удалите decodeURIComponent(...), оставив само имя.\nCHAT ID: пустое значение [empty] в подсказке под полем — значит, выражение ничего не вернуло: впишите число."
+    },
+    {
+      "parameters": {
+        "content": "## 2. Расшифровка и анализ\nWhisper переводит речь в текст. Пустой результат вызовет ошибку, а не «додуманный» протокол. Ollama отвечает строго  в формате JSON: итоги, решения, поручения, сроки, риски.\n**Важно:** из Docker Whisper и Ollama доступны по `host.docker.internal`, не `localhost`. Нода Ollama ждёт ответ максимум 5 минут: при таймауте возьмите модель легче.",
+        "height": 557,
+        "width": 706,
+        "color": 6
+      },
+      "id": "f334617b-86dc-40fd-bd52-25ab18805755",
+      "name": "Стикер: 2. Расшифровка и анализ",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        2544,
+        288
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.5,
+      "position": [
+        1232,
+        512
+      ],
+      "id": "e30cfa73-5d20-4e39-93d8-d0df7a71b106",
+      "name": "Триггер: Telegram",
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_TELEGRAM_CREDENTIAL_ID_2",
+          "name": "Telegram account TEST"
+        }
+      },
+      "notes": "ЧТО: срабатывает на любое входящее сообщение боту (updates = message).\nВЫХОД: $json.message: chat.id, date и один из объектов voice / audio / video / video_note / document (у каждого есть file_id и mime_type).\nВАЖНО: Bot API отдаёт файлы до 20 МБ. Написать боту может кто угодно, поэтому чат проверяет «Источник записи».\nHTTPS ОБЯЗАТЕЛЕН: Telegram принимает только публичный https-адрес. Ошибка «Bad Request: bad webhook: An HTTPS URL must be provided» значит, что n8n отдаёт http://localhost:5678. Решение: туннель (ngrok http 5678) и запуск контейнера n8n с -e WEBHOOK_URL=\"https://ВАШ-АДРЕС\" (пошагово в README). Кнопка Execute workflow пытается зарегистрировать этот вебхук, поэтому для проверки других нод жмите Execute step.\nТЕСТ: Execute step → нода ждёт, пошлите файл боту (после /start). Бесплатный адрес ngrok меняется при перезапуске, поэтому перезапустите n8n с новым WEBHOOK_URL или используйте статический домен ngrok.\nCREDENTIAL: токен бота от @BotFather."
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyHour",
+              "minute": 59
+            }
+          ]
+        },
+        "triggerOn": "specificFolder",
+        "folderToWatch": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "",
+          "cachedResultUrl": ""
+        },
+        "event": "fileCreated",
+        "options": {}
+      },
+      "id": "7fc204e1-00d5-4acc-b9d1-be3b9e717a8d",
+      "name": "Триггер: Drive",
+      "type": "n8n-nodes-base.googleDriveTrigger",
+      "typeVersion": 1,
+      "position": [
+        1232,
+        656
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "YOUR_GOOGLEDRIVE_CREDENTIAL_ID_2",
+          "name": "Google Drive account TEST"
+        }
+      },
+      "notes": "ЧТО: раз в час (минута 59) проверяет выбранную папку Drive; срабатывает на каждый НОВЫЙ файл (event = fileCreated).\nВЫХОД: метаданные файла: id, name, originalFilename, mimeType, createdTime. Их читает «Источник записи».\nВАЖНО: папка записей ≠ папка результатов, иначе протоколы запустят воркфлоу заново.\nНАСТРОЙКА: в Folder To Watch выберите папку записей. Для быстрой проверки не ждите часа: нажмите Fetch Test Event (возьмёт последний файл папки). Этому триггеру https не нужен, он работает на любом ПК.\nCREDENTIAL: Google Drive OAuth (см. README)."
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Источник записи').item.json.file_id }}"
+        },
+        "options": {
+          "binaryPropertyName": "data",
+          "fileName": "={{ $('Источник записи').item.json.file_name }}"
+        }
+      },
+      "id": "287afb83-4b6b-433c-becd-4485464c02ce",
+      "name": "Скачать из Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        2288,
+        688
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "YOUR_GOOGLEDRIVE_CREDENTIAL_ID_1",
+          "name": "Google Drive account"
+        }
+      },
+      "notes": "ЧТО: скачивает файл по file_id из «Источник записи».\nВЫХОД: бинарное поле data (это ИМЯ поля, под которым лежит файл, его читает Whisper). Не переименовывайте: оно прописано и в ноде Whisper."
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Текст из ответа Whisper. Пустой результат — ошибка, чтобы модель не «додумывала» протокол.\nconst text = String($json.text ?? $json.data ?? '').replace(/\\s+/g, ' ').trim();\n// 30 знаков — порог «пустой» записи; ответ Whisper лежит в поле text (параметр output=json в ноде Whisper)\nif (text.length < 30) {\n  throw new Error('Расшифровка пуста или слишком короткая: проверьте Whisper-сервер, язык и формат записи.');\n}\n// Данные о записи (имя, дата, чат) берём из «Источник записи» и передаём дальше вместе с текстом\nreturn { json: { ...$('Источник записи').item.json, transcript: text } };"
+      },
+      "id": "e78f4987-d9fe-4daa-bacb-4aa003ec3460",
+      "name": "Проверка расшифровки",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2800,
+        592
+      ],
+      "notes": "КОД: берёт $json.text (ответ Whisper), схлопывает пробелы. Короче 30 знаков — ошибка (она уйдёт в алерт), чтобы модель не выдумывала протокол.\nВЫХОД: все поля из «Источник записи» (оператор ...) плюс transcript — текст для Ollama.\nЕСЛИ ОШИБКА «Расшифровка пуста»: Whisper не запущен или вернул ошибку, не тот язык (language в ноде Whisper) или в записи тишина."
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "qwen2.5:3b",
+          "mode": "list",
+          "cachedResultName": "qwen2.5:3b"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "Ты - операционный ассистент руководителя: проектный менеджер и бизнес-аналитик. Из расшифровки встречи (планёрка, созвон с клиентом или подрядчиком, совещание, переговоры) извлеки итоги и поручения.\n\nВерни ТОЛЬКО валидный JSON без пояснений и без ```:\n{\n  \"title\": \"тема встречи, до 8 слов\",\n  \"summary\": [\"2–4 коротких пункта итогов\"],\n  \"decisions\": [\"принятые решения и договорённости\"],\n  \"tasks\": [\n    {\n      \"task\": \"что сделать (начни с глагола)\",\n      \"assignee\": \"ответственный или Не назначен\",\n      \"deadline\": \"YYYY-MM-DD или Не указан\",\n      \"priority\": \"Высокий | Средний | Низкий\",\n      \"risks\": \"блокер или зависимость, иначе Нет\",\n      \"notes\": \"суммы, документы, контекст, иначе Нет\"\n    }\n  ],\n  \"risks\": [\"общие риски встречи; если нет — пустой список\"]\n}\n\nПравила:\n1. Используй только факты из расшифровки. Нет данных — пиши «Не указан», «Не назначен» или «Нет». Ничего не выдумывай.\n2. Относительные сроки («до пятницы», «через неделю») переводи в дату, отталкиваясь от даты записи. Если срок неоднозначен — «Не указан».\n3. Одно поручение — одна задача. Имена, суммы и названия пиши как в расшифровке.\n4. Приоритет «Высокий» — если сказано «срочно» или «критично», либо срок не позже 3 дней.\nПиши по-русски."
+            },
+            {
+              "content": "=Дата записи: {{ $json.record_date }}\nФайл: {{ $json.file_name }}\n\nРасшифровка:\n{{ $json.transcript }}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.1,
+          "think": false,
+          "num_predict": 1500,
+          "num_ctx": 8192,
+          "low_vram": true,
+          "format": "json"
+        }
+      },
+      "id": "dfa7df25-cac9-4123-9d5d-bc03c55d8a87",
+      "name": "Ollama: анализ",
+      "type": "@n8n/n8n-nodes-langchain.ollama",
+      "typeVersion": 1,
+      "position": [
+        2960,
+        592
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "executeOnce": false,
+      "credentials": {
+        "ollamaApi": {
+          "id": "YOUR_OLLAMA_CREDENTIAL_ID_1",
+          "name": "Ollama account"
+        }
+      },
+      "notes": "ЧТО: модель извлекает факты. Две реплики: system (схема JSON и правила «не выдумывать») и user (дата записи, файл и расшифровка из $json: их дала «Проверка расшифровки»).\nВЫХОД: $json.message.content — строка с JSON, разбирает «Валидация и сборка».\nПАРАМЕТРЫ (Options): temperature 0.1 (меньше «фантазий»); format = json (модель отвечает только JSON); num_ctx 8192 (окно контекста: меньше памяти и быстрее старт; для длинных записей 16384–32768); num_predict 1500 (лимит длины ответа); low_vram = ON (для слабой видеокарты); think = off.\nМОДЕЛЬ: по умолчанию лёгкая qwen2.5:3b (быстрая, но слабее по качеству). На мощном ПК выберите qwen2.5:7b/14b. Модель сначала скачайте: ollama pull <имя> (список: ollama list).\nCREDENTIAL: Base URL = http://host.docker.internal:11434 (без /v1 и /api на конце). Список моделей не грузится: Ollama не запущена, не включён «Expose Ollama to the network» в её настройках (или переменная OLLAMA_HOST=0.0.0.0) либо ошибка в Base URL. Ошибка 404: неверный URL либо модель не скачана.\nТАЙМАУТ: ошибка «timeout of 300000ms exceeded»: у этой ноды лимит 5 минут, изменить его нельзя. Что помогает: модель поменьше, меньше num_ctx, Context length в самом приложении Ollama 8k (на максимуме 256k память забивается и всё замедляется), проверка по Диспетчеру задач, что модель считается на GPU, а не на CPU. Первый запрос дольше обычного (модель загружается в память). Для тяжёлой модели замените ноду на HTTP Request к http://host.docker.internal:11434/api/chat с нужным Timeout."
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Валидация ответа Ollama и сборка протокола и реестра поручений.\n// Модель возвращает только факты (JSON), оформление делает код: разметка не ломается.\nconst raw = String($json.message?.content ?? $json.content ?? $json.response ?? $json.text ?? '');\n// Слабые модели иногда добавляют текст вокруг JSON: берём всё от первой { до последней }\nconst from = raw.indexOf('{');\nconst to = raw.lastIndexOf('}');\nif (from === -1 || to <= from) {\n  throw new Error('Ollama вернула не JSON. Начало ответа: ' + raw.slice(0, 120));\n}\n\nlet data;\ntry {\n  data = JSON.parse(raw.slice(from, to + 1));\n} catch (e) {\n  throw new Error('Невалидный JSON от Ollama: ' + e.message + '. Попробуйте модель крупнее или запись короче.');\n}\n\n// meta — данные записи (имя файла, дата, чат) из ноды «Проверка расшифровки»\nconst meta = $('Проверка расшифровки').item.json;\nconst clean = (v, def) => {\n  const s = String(v ?? '').replace(/\\s+/g, ' ').trim();\n  return s || def;\n};\nconst list = (v) => (Array.isArray(v) ? v : []).map((x) => clean(x, '')).filter(Boolean);\nconst cut = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);\nconst cell = (s) => s.replace(/\\|/g, '/');\n\nconst title = clean(data.title, meta.file_name);\nconst summary = list(data.summary).slice(0, 4);\nconst decisions = list(data.decisions);\nconst risks = list(data.risks);\nconst found = Array.isArray(data.tasks) ? data.tasks : [];\nconst tasks = found.length ? found : [{ task: 'Поручения не выявлены' }];\nconst summaryInline = summary.map((s, i) => `${i + 1}. ${s}`).join(' ') || 'Нет';\n\n// rows — строки таблицы; ключи объекта станут заголовками колонок .xlsx\nconst rows = tasks.map((t, i) => ({\n  '№ Задачи': i + 1,\n  'Задача': clean(t.task, 'Не указана'),\n  'Ответственный': clean(t.assignee, 'Не назначен'),\n  'Дедлайн (если есть)': clean(t.deadline, 'Не указан'),\n  'Приоритет': clean(t.priority, 'Средний'),\n  'Блокирующие Риски': clean(t.risks, 'Нет'),\n  'Резюме Встречи (2-4 пункта)': summaryInline,\n  'Отдельные пометки (при наличии)': clean(t.notes, 'Нет'),\n}));\n\nconst bullets = (a) => (a.length ? a.map((x) => `- ${x}`).join('\\n') : '_Не выявлено_');\nconst table = [\n  '| № | Задача | Ответственный | Срок | Приоритет | Блокирующие риски |',\n  '|---|--------|---------------|------|-----------|-------------------|',\n  ...rows.map((r) => `| ${r['№ Задачи']} | ${cell(r['Задача'])} | ${cell(r['Ответственный'])} | ${cell(r['Дедлайн (если есть)'])} | ${cell(r['Приоритет'])} | ${cell(r['Блокирующие Риски'])} |`),\n].join('\\n');\n\nconst protocol = [\n  `# Протокол встречи: ${title}`,\n  '',\n  `Дата записи: ${meta.record_date} · Файл: ${meta.file_name}`,\n  '',\n  '## Краткое резюме',\n  summary.length ? summary.map((s, i) => `${i + 1}. ${s}`).join('\\n') : '_Не выявлено_',\n  '',\n  '## Решения и договорённости',\n  bullets(decisions),\n  '',\n  '## Реестр поручений',\n  table,\n  '',\n  '## Риски и блокеры',\n  bullets(risks),\n  '',\n  '---',\n  '_Сформировано автоматически (Whisper + Ollama). Сверьте с записью перед рассылкой._',\n].join('\\n');\n\n// Файл протокола создаём здесь же: следующая нода (Drive) берёт его из бинарного поля `protocol`\nconst file = await this.helpers.prepareBinaryData(\n  Buffer.from(protocol, 'utf8'),\n  `Протокол_${$now.toFormat('yyyy-MM-dd_HHmm')}.md`,\n  'text/markdown',\n);\n\nreturn {\n  json: {\n    title,\n    file_name: meta.file_name,\n    record_date: meta.record_date,\n    tasks_count: found.length,\n    // Текст для Telegram: до 900 знаков (лимит сообщения 4096); уходит в режиме HTML, поэтому символы < > & в итогах могут вызвать ошибку 400\n    telegram_summary: cut(summary.map((s, i) => `${i + 1}. ${s}`).join('\\n') || 'Итоги в протоколе', 900),\n    rows,\n  },\n  binary: { protocol: file },\n};"
+      },
+      "id": "f66f9e8f-5267-4d6f-aaf1-24406263597e",
+      "name": "Валидация и сборка",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3408,
+        592
+      ],
+      "notes": "КОД: разбирает ответ Ollama и собирает результаты.\nШАГИ: 1) вырезает JSON между первой { и последней }; 2) JSON.parse, при ошибке понятное сообщение (→ алерт); 3) clean и list подставляют значения по умолчанию («Не указан», «Нет»); 4) rows — строки таблицы (8 колонок); 5) markdown протокола; 6) prepareBinaryData делает из текста файл .md.\nПЕРЕМЕННЫЕ: raw — ответ модели; data — разобранный JSON; meta = $('Проверка расшифровки').item.json (имя файла, дата, чат); found — поручения, найденные моделью.\nВЫХОД: json {title, file_name, record_date, tasks_count, telegram_summary, rows}; binary.protocol — файл протокола.\nЕСЛИ ОШИБКА «Ollama вернула не JSON» / «Невалидный JSON»: слабая модель или слишком длинная запись; возьмите модель крупнее или запись короче. Названия колонок таблицы — ключи в rows."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "29533e04-6849-5a2b-8f21-5c076e2c20e8",
+              "leftValue": "={{ $('Источник записи').item.json.source }}",
+              "rightValue": "telegram",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "ca3f8796-199b-4260-97b9-08ec186cf6ee",
+      "name": "Источник: Telegram?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2080,
+        592
+      ],
+      "notes": "ЧТО: развилка по источнику. Условие: $('Источник записи').item.json.source = telegram → верхняя ветка (скачать из Telegram), иначе нижняя (из Drive). Обе ветки сходятся в Whisper.\nПОЧЕМУ ссылка на другую ноду: после «TG: запись принята» в потоке остался ответ Telegram, а не данные записи."
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "fileId": "={{ $('Источник записи').item.json.file_id }}",
+        "additionalFields": {}
+      },
+      "id": "033174fc-b891-4134-97a7-6f3c6ac06b29",
+      "name": "Скачать из Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2288,
+        528
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_TELEGRAM_CREDENTIAL_ID_1",
+          "name": "Telegram account"
+        }
+      },
+      "notes": "ЧТО: скачивает файл по file_id из «Источник записи» (Telegram Bot API, до 20 МБ).\nВЫХОД: бинарное поле data — его читает Whisper.\nЕсли файл больше 20 МБ, Telegram не отдаст его: положите запись в папку Drive."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "1c174742-e9e1-5f84-ae99-992c09108af4",
+              "leftValue": "={{ $json.mime_type }}",
+              "rightValue": "^(audio|video)/|application/ogg",
+              "operator": {
+                "type": "string",
+                "operation": "regex"
+              }
+            },
+            {
+              "id": "6b164b59-68a6-43f0-a68a-89b014e474b4",
+              "leftValue": "={{ $json.file_name }}",
+              "rightValue": "\\.(mp3|ogg|oga|m4a|wav|aac|flac|mp4|mov|webm)$",
+              "operator": {
+                "type": "string",
+                "operation": "regex"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {
+          "ignoreCase": true
+        }
+      },
+      "id": "725fd216-119b-443b-9830-7ce8008a37f9",
+      "name": "Только аудио и видео1",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        1664,
+        592
+      ],
+      "notes": "ЧТО: пропускает дальше, если выполняется любое из двух условий (OR, регистр не важен): mime_type подходит под ^(audio|video)/|application/ogg ИЛИ имя файла оканчивается на .mp3 .ogg .oga .m4a .wav .aac .flac .mp4 .mov .webm. Остальное тихо отбрасывается: текстовые сообщения боту, чужие чаты (source = blocked) и файлы-результаты в папке.\nЗАЧЕМ: защита от зацикливания и от лишних запусков. Второе условие нужно, потому что Telegram часто присылает аудио «файлом» с неподходящим mime_type (например application/octet-stream).\nНУЖЕН ДРУГОЙ ФОРМАТ: добавьте расширение в регулярное выражение второго условия. Оператор у обоих условий — «matches regex» (не «is equal to»).\n«No items» на выходе: смотрите source и mime_type в OUTPUT «Источник записи»: source = blocked — неверный CHAT_ID."
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Приводит запись из Drive и из Telegram к одному виду: дальше работает одна общая цепочка.\n// ВАЖНО: вместо '...' впишите свой числовой Chat ID в кавычках, например '123456789' (его покажет бот @userinfobot; не @username).\n// Пока здесь '...' или пусто, все сообщения из Telegram получают source: 'blocked', и фильтр дальше их не пропускает.\nconst CHAT_ID = '...'; // ← ваш Chat ID: из Telegram принимаем только его, сюда же шлём уведомления\n\nconst m = $json.message; // поле есть только у Telegram-триггера\nif (m) {\n  if (String(m.chat.id) !== CHAT_ID) return { json: { source: 'blocked', mime_type: '' } }; // чужой чат — отбрасываем\n  // Файл может прийти как голосовое, аудио, видео, кружок или документ: берём то, что есть\n  const f = m.voice || m.audio || m.video || m.video_note || m.document || {};\n  return {\n    json: {\n      source: 'telegram',\n      file_id: f.file_id || '',\n      file_name: f.file_name || (m.voice ? 'Голосовое сообщение' : 'Запись из Telegram'),\n      mime_type: f.mime_type || (m.voice ? 'audio/ogg' : m.video_note ? 'video/mp4' : ''),\n      record_date: new Date(m.date * 1000).toISOString().slice(0, 10),\n      chat_id: CHAT_ID,\n    },\n  };\n}\n\n// Ниже — запись из Google Drive (поля берутся из ответа Drive-триггера)\nreturn {\n  json: {\n    source: 'drive',\n    file_id: $json.id,\n    file_name: $json.originalFilename || $json.name,\n    mime_type: $json.mimeType,\n    record_date: String($json.createdTime || new Date().toISOString()).slice(0, 10),\n    chat_id: CHAT_ID,\n  },\n};\n"
+      },
+      "id": "f7468255-fa2d-41f5-8870-7a619ff79a71",
+      "name": "Источник записи1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1456,
+        592
+      ],
+      "notes": "КОД: приводит Drive и Telegram к одному виду, дальше работает одна общая цепочка.\nКОНСТАНТА: CHAT_ID — ваш чат. Из Telegram принимаются сообщения только из него (защита от чужих); туда же уходят уведомления по записям из Drive. Пустой CHAT_ID блокирует все сообщения Telegram.\nКАК ВПИСАТЬ: замените '...' на число из @userinfobot ВНУТРИ КАВЫЧЕК, например '123456789' (сравнение идёт как со строкой). Не @username и не ID бота. Групповой чат: ID начинается с -100.\nПЕРЕМЕННЫЕ: m = $json.message (есть только у Telegram-триггера); f = объект с файлом (voice / audio / video / video_note / document).\nВЫХОД: source (drive | telegram | blocked), file_id, file_name, mime_type, record_date, chat_id. Их берут следующие ноды: $('Источник записи').\nПРИЗНАК ОШИБКИ: в OUTPUT source = \"blocked\", mime_type пусто → CHAT_ID не совпал с чатом отправителя."
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Ошибка воркфлоу": {
+      "main": [
+        [
+          {
+            "node": "TG: сбой",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "TG: запись принята": {
+      "main": [
+        [
+          {
+            "node": "Источник: Telegram?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Whisper: расшифровка": {
+      "main": [
+        [
+          {
+            "node": "Проверка расшифровки",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Drive: протокол .md": {
+      "main": [
+        [
+          {
+            "node": "Задачи в строки",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Задачи в строки": {
+      "main": [
+        [
+          {
+            "node": "Таблица .xlsx",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Таблица .xlsx": {
+      "main": [
+        [
+          {
+            "node": "Drive: таблица .xlsx",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Drive: таблица .xlsx": {
+      "main": [
+        [
+          {
+            "node": "TG: готово",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Триггер: Telegram": {
+      "main": [
+        [
+          {
+            "node": "Источник записи1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Триггер: Drive": {
+      "main": [
+        [
+          {
+            "node": "Источник записи1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Скачать из Drive": {
+      "main": [
+        [
+          {
+            "node": "Whisper: расшифровка",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Проверка расшифровки": {
+      "main": [
+        [
+          {
+            "node": "Ollama: анализ",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama: анализ": {
+      "main": [
+        [
+          {
+            "node": "Валидация и сборка",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Валидация и сборка": {
+      "main": [
+        [
+          {
+            "node": "Drive: протокол .md",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Источник: Telegram?": {
+      "main": [
+        [
+          {
+            "node": "Скачать из Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Скачать из Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Скачать из Telegram": {
+      "main": [
+        [
+          {
+            "node": "Whisper: расшифровка",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Источник записи1": {
+      "main": [
+        [
+          {
+            "node": "Только аудио и видео1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Только аудио и видео1": {
+      "main": [
+        [
+          {
+            "node": "TG: запись принята",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "nodeGroups": [],
+  "tags": []
+}
